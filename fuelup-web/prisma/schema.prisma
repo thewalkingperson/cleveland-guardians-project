@@ -1,0 +1,161 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// SQLite doesn't support enums, using String with constraints instead
+
+model User {
+  id            String    @id @default(cuid())
+  username      String    @unique
+  email         String    @unique
+  password      String
+  name          String
+  role          String // PLAYER, PARENT, NUTRITIONIST, CHEF, ADMIN
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Player-specific fields
+  playerProfile PlayerProfile?
+
+  // Parent relationships
+  parentLinksAsPlayer ParentLink[] @relation("PlayerLinks")
+  parentLinksAsParent ParentLink[] @relation("ParentLinks")
+
+  // Meal submissions
+  mealSubmissions MealSubmission[]
+
+  // Plans
+  plansAsPlayer Plan[]
+  plansAsNutritionist Plan[] @relation("NutritionistPlans")
+
+  // Approval logs
+  approvalLogs ApprovalLog[]
+}
+
+model PlayerProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  allergies       String   @default("[]") // JSON array of allergy strings
+  dietaryGoals    String?  // e.g., "muscle gain", "weight loss", "maintenance"
+  currentPhase    String @default("IN_SEASON") // OFF_SEASON, PRE_SEASON, IN_SEASON, POST_SEASON, INJURY_RECOVERY
+  targetCalories  Int?
+  targetProtein   Int?     // grams
+  targetCarbs     Int?     // grams
+  targetFat       Int?     // grams
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model ParentLink {
+  id            String            @id @default(cuid())
+  playerId      String
+  player        User              @relation("PlayerLinks", fields: [playerId], references: [id], onDelete: Cascade)
+  parentId      String
+  parent        User              @relation("ParentLinks", fields: [parentId], references: [id], onDelete: Cascade)
+  status        String  @default("PENDING") // PENDING, ACCEPTED, REJECTED
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@unique([playerId, parentId])
+  @@index([playerId])
+  @@index([parentId])
+}
+
+model MealSubmission {
+  id                String                @id @default(cuid())
+  submittedById     String
+  submittedBy       User                  @relation(fields: [submittedById], references: [id])
+  mealName          String
+  description       String?
+  recipe            String?               // Full recipe text
+  ingredients       String   @default("[]") // JSON array of ingredient strings
+  cookingInstructions String?             // Step-by-step instructions
+  
+  // Nutrition data from API
+  calories          Float?
+  protein           Float?                // grams
+  carbs             Float?                // grams
+  fat               Float?                // grams
+  fiber             Float?                // grams
+  sugar             Float?                // grams
+  sodium            Float?                // mg
+  allergens         String   @default("[]") // JSON array of detected allergens from API
+  
+  // API integration metadata
+  apiProvider       String?               // e.g., "edamam", "nutritionix"
+  apiData           String?               // Raw API response stored as JSON string
+  
+  status            String  @default("PENDING") // PENDING, APPROVED, REJECTED, MODIFIED, COMPLETED
+  nutritionistNotes String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  // Relations
+  planItems         PlanItem[]
+  approvalLogs      ApprovalLog[]
+
+  @@index([submittedById])
+  @@index([status])
+}
+
+model Plan {
+  id                String    @id @default(cuid())
+  playerId          String
+  player            User      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  nutritionistId    String
+  nutritionist      User      @relation("NutritionistPlans", fields: [nutritionistId], references: [id])
+  name              String
+  description       String?
+  startDate         DateTime
+  endDate           DateTime
+  trainingPhase     String // OFF_SEASON, PRE_SEASON, IN_SEASON, POST_SEASON, INJURY_RECOVERY
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  planItems         PlanItem[]
+
+  @@index([playerId])
+  @@index([nutritionistId])
+}
+
+model PlanItem {
+  id                String          @id @default(cuid())
+  planId            String
+  plan              Plan            @relation(fields: [planId], references: [id], onDelete: Cascade)
+  mealSubmissionId  String?
+  mealSubmission    MealSubmission? @relation(fields: [mealSubmissionId], references: [id], onDelete: SetNull)
+  mealName          String
+  mealDate          DateTime
+  mealType          String          // e.g., "breakfast", "lunch", "dinner", "snack"
+  notes             String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([planId])
+  @@index([mealDate])
+}
+
+model ApprovalLog {
+  id                String    @id @default(cuid())
+  mealSubmissionId  String
+  mealSubmission    MealSubmission @relation(fields: [mealSubmissionId], references: [id], onDelete: Cascade)
+  nutritionistId    String
+  nutritionist      User      @relation(fields: [nutritionistId], references: [id])
+  action            String    // "APPROVED", "REJECTED", "MODIFIED"
+  notes             String?
+  createdAt         DateTime  @default(now())
+
+  @@index([mealSubmissionId])
+  @@index([nutritionistId])
+}
+
+
